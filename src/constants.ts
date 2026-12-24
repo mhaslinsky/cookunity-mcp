@@ -15,3 +15,5 @@ export enum ResponseFormat {
   MARKDOWN = "markdown",
   JSON = "json",
 }
+/** Above a whole menu, so a caller that filters in code downloads it once. */
+export const MAX_MENU_PAGE_SIZE = 1000;

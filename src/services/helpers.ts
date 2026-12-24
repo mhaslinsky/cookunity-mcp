@@ -1,4 +1,4 @@
-import type { Meal, FormattedMeal, UpcomingDay, DeliveryInfo, DeliveryMealInfo, MealSource } from "../types.js";
+import type { Meal, DetailedMeal, MealDetails, FormattedMeal, UpcomingDay, DeliveryInfo, DeliveryMealInfo, MealSource } from "../types.js";
 import { CHARACTER_LIMIT } from "../constants.js";
 
 /** The one place that decides which of order, cart or auto-picks ships. */
@@ -121,6 +121,7 @@ export function formatMeal(meal: Meal): FormattedMeal {
     category: meal.category.title,
     price: meal.finalPrice,
     original_price: meal.price,
+    ...(typeof meal.premiumFee === "number" ? { premium_fee: meal.premiumFee } : {}),
     rating: meal.userRating,
     inventory_id: meal.inventoryId,
     batch_id: meal.batchId,
@@ -136,6 +137,27 @@ export function formatMeal(meal: Meal): FormattedMeal {
       ingredients: meal.searchBy.ingredients,
     },
     meat_type: meal.meatType,
+  };
+}
+
+/** Undefined for no list, an empty one or one with an unnamed entry: a partial list would read as complete. */
+function names(list: Array<{ name?: string | null }> | null | undefined): string[] | undefined {
+  if (!list?.length || !list.every((entry) => entry?.name?.trim())) return undefined;
+  return list.map((entry) => entry.name as string);
+}
+
+/** CookUnity sends nutrition values as strings, whatever the types say. They pass through as sent. */
+const given = (value: unknown) => value !== null && value !== undefined && String(value).trim() !== "";
+
+/** What the detailed query adds to a meal. A value CookUnity does not give has no key, never 0 or []. */
+export function formatMealDetails(meal: DetailedMeal): MealDetails {
+  const { protein, sugar, ...base } = meal.nutritionalFacts;
+  const ingredients = names(meal.ingredients);
+  const allergens = names(meal.allergens);
+  return {
+    nutrition: { ...base, ...(given(protein) ? { protein } : {}), ...(given(sugar) ? { sugar } : {}) },
+    ...(ingredients ? { ingredients } : {}),
+    ...(allergens ? { allergens } : {}),
   };
 }
 

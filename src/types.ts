@@ -34,6 +34,10 @@ export interface DetailedMeal extends Meal {
   ingredients: Ingredient[];
 }
 
+export interface DetailedMenu extends Menu {
+  meals: DetailedMeal[];
+}
+
 export interface MealSearchBy {
   cuisines: string[];
   chefFirstName: string;
@@ -49,8 +53,8 @@ export interface NutritionFacts {
   carbs: number;
   sodium: number;
   fiber: number;
-  protein?: number;
-  sugar?: number;
+  protein?: number | string;
+  sugar?: number | string;
 }
 
 export interface Allergen {
@@ -226,6 +230,8 @@ export interface FormattedMeal {
   category: string;
   price: number;
   original_price: number;
+  /** Extra cost over a plan meal; left out when CookUnity does not give it. */
+  premium_fee?: number;
   rating: number;
   inventory_id: string;
   batch_id: number;
@@ -241,6 +247,12 @@ export interface FormattedMeal {
     ingredients: string[];
   };
   meat_type: string;
+}
+
+export interface MealDetails {
+  nutrition: NutritionFacts;
+  ingredients?: string[];
+  allergens?: string[];
 }
 
 export type MealSource = "order" | "cart" | "auto_picks" | "none";

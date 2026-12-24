@@ -2,9 +2,9 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CookUnityAPI } from "../services/api.js";
 import { GetMenuSchema, SearchMealsSchema, GetMealDetailsSchema } from "../schemas/index.js";
 import type { GetMenuInput, SearchMealsInput, GetMealDetailsInput } from "../schemas/index.js";
-import type { DetailedMeal } from "../types.js";
+import type { DetailedMeal, FormattedMeal, MealDetails } from "../types.js";
 import { ResponseFormat } from "../constants.js";
-import { requireDelivery, formatMeal, formatMealMarkdown, handleError, toStructured } from "../services/helpers.js";
+import { requireDelivery, formatMeal, formatMealDetails, formatMealMarkdown, handleError, toStructured } from "../services/helpers.js";
 export function registerMenuTools(server: McpServer, api: CookUnityAPI): void {
   server.registerTool(
     "cookunity_get_menu",
@@ -18,11 +18,13 @@ Args:
   - diet (string, optional): Filter by diet tag (e.g. 'vegan', 'gluten-free')
   - max_price (number, optional): Max price in dollars
   - min_rating (number, optional): Min rating 0-5
-  - limit (number): Results per page, default 20, max 50
+  - limit (number): Results per page, default 20, max 1000 (a whole menu with details is about 1 MB)
   - offset (number): Pagination offset, default 0
+  - include_details (boolean): add protein, sugar, ingredients and allergens to each meal, default false
   - response_format ('markdown'|'json'): Output format
 
 Returns (JSON): { total, count, offset, has_more, next_offset?, categories, meals[] }
+A meal's premium_fee, protein, sugar, ingredients and allergens are left out when CookUnity does not give them; a missing field means unknown, not none.
 Returns (Markdown): Formatted meal cards with chef, price, rating, nutrition
 
 Examples:
@@ -44,7 +46,8 @@ Error Handling:
     async (params: GetMenuInput) => {
       try {
         const { menuKey, displayDate: date } = requireDelivery(await api.getUpcomingDays(), params.date);
-        const menu = await api.getMenu(menuKey);
+        const detailed = params.include_details ? await api.getMenuDetailed(menuKey) : undefined;
+        const menu = detailed ?? (await api.getMenu(menuKey));
         let meals = menu.meals;
 
         // Apply filters
@@ -65,7 +68,10 @@ Error Handling:
 
         const total = meals.length;
         const paged = meals.slice(params.offset, params.offset + params.limit);
-        const formatted = paged.map(formatMeal);
+        const formatted: Array<FormattedMeal & Partial<MealDetails>> = paged.map((meal) => ({
+          ...formatMeal(meal),
+          ...(detailed ? formatMealDetails(meal as DetailedMeal) : {}),
+        }));
         const hasMore = total > params.offset + paged.length;
 
         const output = {
@@ -90,6 +96,11 @@ Error Handling:
           ];
           for (const m of formatted) {
             lines.push(formatMealMarkdown(m));
+            if (params.include_details) {
+              lines.push(`Protein: ${m.nutrition.protein ?? "unknown"} g | Sugar: ${m.nutrition.sugar ?? "unknown"} g`);
+              lines.push(`Ingredients: ${m.ingredients?.join(", ") ?? "unknown"}`);
+              lines.push(`Allergens: ${m.allergens?.join(", ") ?? "unknown"}`);
+            }
             lines.push("");
           }
           if (hasMore) lines.push(`*More meals available. Use offset: ${params.offset + paged.length} to see next page.*`);
@@ -208,7 +219,7 @@ Error Handling:
     async (params: GetMealDetailsInput) => {
       try {
         const { menuKey, displayDate: date } = requireDelivery(await api.getUpcomingDays(), params.date);
-        const meals = await api.getMenuDetailed(menuKey);
+        const { meals } = await api.getMenuDetailed(menuKey);
 
         const meal = meals.find((m) => {
           if (params.meal_id !== undefined && String(m.id) === String(params.meal_id)) return true;

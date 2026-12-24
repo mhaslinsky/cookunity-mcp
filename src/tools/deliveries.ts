@@ -104,7 +104,9 @@ Args:
 
 Returns (JSON): { date, can_edit, is_skipped, cutoff, meal_source ('order'|'cart'|'auto_picks'|'none'), items[{ name, inventory_id, quantity, price, chef }], total_items, total_price }
 
-Note: Shows what will ship: the confirmed order's items, else the cart, else CookUnity's auto-picks (meal_source says which). Auto-picks carry no price.
+For a delivery that can still be edited, JSON also has site_cart { ephemeral, items[{ inventory_id, quantity, source, is_extra?, is_premium?, premium_fee? }], total_items }: the cart the CookUnity site shows and the add and remove tools write. It can differ from items. If it cannot be read, the tool returns an error.
+
+Note: items shows what will ship: the confirmed order's items, else the cart, else CookUnity's auto-picks (meal_source says which). Auto-picks carry no price.
 
 Error Handling:
   - Returns "Date not found" if date is not in upcoming deliveries`,
@@ -118,12 +120,21 @@ Error Handling:
     },
     async (params: GetCartInput) => {
       try {
-        const { day, displayDate } = requireDelivery(await api.getUpcomingDays(), params.date);
+        const { day, menuKey, displayDate } = requireDelivery(await api.getUpcomingDays(), params.date);
 
         const delivery = formatDelivery(day);
         const items = sourceMeals(delivery);
 
+        // The add and remove tools write this cart, which can differ from the deliveries data. A failed read throws.
+        const site = day.canEdit ? await api.cart.read(menuKey) : undefined;
+        const siteItems = site?.products
+          .filter((line) => line.quantity > 0)
+          .map(({ inventory_id, quantity, source, is_extra, is_premium, premium_fee }) => ({ inventory_id, quantity, source, is_extra, is_premium, premium_fee }));
+
         const output = {
+          ...(site && siteItems
+            ? { site_cart: { ephemeral: site.ephemeral, items: siteItems, total_items: siteItems.reduce((sum, line) => sum + line.quantity, 0) } }
+            : {}),
           date: displayDate,
           can_edit: day.canEdit,
           is_skipped: day.skip,
@@ -152,6 +163,11 @@ Error Handling:
             lines.push(`- **${item.name}** x${item.quantity}, ${formatPrice(item.price)} (${item.chef ?? "chef unknown"})`);
           }
           lines.push("", `**Total**: ${output.total_items} items, ${formatPrice(output.total_price)}`);
+        }
+        if (siteItems) {
+          lines.push("", "**Site cart** (what add and remove change)");
+          if (siteItems.length === 0) lines.push("- no meals");
+          for (const line of siteItems) lines.push(`- \`${line.inventory_id}\` x${line.quantity} (${line.source})`);
         }
         return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: toStructured(output) };
       } catch (error) {

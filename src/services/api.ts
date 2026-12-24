@@ -5,7 +5,7 @@ import { MENU_SERVICE_URL, SUBSCRIPTION_URL } from "../constants.js";
 import type {
   Menu,
   Meal,
-  DetailedMeal,
+  DetailedMenu,
   UserInfo,
   Order,
   UpcomingDay,
@@ -43,10 +43,11 @@ export class CookUnityAPI {
     return data.menu as Menu;
   }
 
-  async getMenuDetailed(date: string): Promise<DetailedMeal[]> {
+  async getMenuDetailed(date: string): Promise<DetailedMenu> {
     const query = `
       query getMenu($date: String!, $filters: MenuFilters!) {
         menu(date: $date, filters: $filters) {
+          categories { id title subtitle label tag }
           meals {
             id batchId name shortDescription image imagePath price finalPrice premiumFee
             sku stock isNewMeal userRating inventoryId categoryId
@@ -61,7 +62,7 @@ export class CookUnityAPI {
       }
     `;
     const data = await this.queryMenu(query, { date, filters: {} });
-    return (data.menu as { meals: DetailedMeal[] }).meals;
+    return data.menu as DetailedMenu;
   }
 
   async getUserInfo(): Promise<UserInfo> {

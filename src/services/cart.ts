@@ -4,6 +4,9 @@ export interface SiteCartLine {
   inventory_id: string;
   quantity: number;
   source: string;
+  is_extra?: boolean;
+  is_premium?: boolean;
+  premium_fee?: number;
 }
 
 export interface SiteCart {
