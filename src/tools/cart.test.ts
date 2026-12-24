@@ -7,17 +7,19 @@ import { registerCartTools } from "./cart.js";
 const SUNDAY = "2030-03-03";
 const MONDAY = "2030-03-04";
 
-type Fault = "refused" | "ignored" | "lost" | "lost-after-write";
+type Fault = "refused" | "ignored" | "lost" | "lost-after-write" | "extra-meal" | "not-json";
 
 /** A made-up cart service and delivery, with the tools registered against them. */
-function setup({ lines = [] as SiteCartLine[], oldCart = [] as SiteCartLine[], autoPicks = false, fault = undefined as Fault | undefined } = {}) {
+function setup({ lines = [] as SiteCartLine[], oldCart = [] as SiteCartLine[], autoPicks = false, fault = undefined as Fault | undefined, token = async () => "token" } = {}) {
   let cart = lines.map((line) => ({ ...line }));
   let cartId = "cart-1";
   const calls: string[] = [];
   const orders: unknown[] = [];
   const send = (async (url: string, init: RequestInit) => {
     calls.push(`${init.method} ${url.split("/sdui-service")[1]}`);
+    if (init.method === "GET" && fault === "not-json") return new Response("<p>made-up page</p>");
     if (init.method === "GET") return Response.json({ cart: { cart_id: cartId, shipping_date: SUNDAY, ephemeral: true, products: cart } });
+    if (fault === "extra-meal") cart.push(mine("meal-late"));
     if (fault === "refused") return new Response("", { status: 422 });
     if (fault === "lost") throw new Error("timeout");
     if (fault !== "ignored") {
@@ -40,7 +42,7 @@ function setup({ lines = [] as SiteCartLine[], oldCart = [] as SiteCartLine[], a
     recommendation: autoPicks ? { meals: [{ inventoryId: "pick-1", qty: 1 }] } : null,
   };
   const api = {
-    cart: new CartService(async () => "token", send),
+    cart: new CartService(token, send),
     getUpcomingDays: async () => [day],
     getUserInfo: async () => ({}),
     createOrder: async (...args: unknown[]) => (orders.push(args), { __typename: "OrderCreation", id: "order-1" }),
@@ -105,4 +107,23 @@ test("confirm refuses when the site's cart and the order differ, and orders the 
   const matching = setup({ lines: [mine("meal-a", 2)], oldCart: [mine("meal-a", 2)] });
   assert.equal((await matching.run("confirm_order")).error, false);
   assert.equal((matching.orders[0] as unknown[])[0], SUNDAY);
+});
+
+test("clear is not a success while a meal that arrived meanwhile is still there", async () => {
+  const { run } = setup({ lines: [mine("meal-a")], fault: "extra-meal" });
+  const result = await run("clear_cart");
+  assert.equal(result.error, true);
+  assert.match(result.text, /still holds 1 item/);
+});
+
+test("a sign-in that fails before the write is reported as nothing sent", async () => {
+  let asked = 0;
+  const { run, calls } = setup({ token: async () => { if (++asked > 1) throw new Error("refresh failed"); return "token"; } });
+  assert.match((await run("add_to_cart")).text, /^Error: Nothing was sent/);
+  assert.equal(calls.length, 1);
+});
+
+test("a reply that is not JSON gives the status and none of its text", async () => {
+  const { run } = setup({ fault: "not-json" });
+  assert.equal((await run("add_to_cart")).text, "Error: CookUnity's cart reply was not JSON (HTTP 200).");
 });

@@ -144,7 +144,12 @@ Error Handling:
         const done = () => ({ date: displayDate, message: `The cart for ${displayDate} is empty.` });
         const deltas = [...quantities(cart.products)].map(([inventory_id, quantity]) => ({ inventory_id, delta: -quantity }));
         if (deltas.length === 0) return report({ status: "done", cart }, done);
-        return report(await api.cart.change(cart, deltas, "DELETE"), done);
+        const change = await api.cart.change(cart, deltas, "DELETE");
+        // change() checks only the meals it removed; another can have arrived meanwhile.
+        if (change.status === "done" && total(change.cart) > 0) {
+          return refuse(`Error: the cart for ${displayDate} is not empty. It still holds ${total(change.cart)} item(s).`);
+        }
+        return report(change, done);
       } catch (error) {
         return handleError(error);
       }

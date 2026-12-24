@@ -42,9 +42,13 @@ export class CartService {
   constructor(private token: () => Promise<string>, private send: typeof fetch = fetch) {}
 
   async read(menuKey: string): Promise<SiteCart> {
-    const response = await this.request(`/view/v1/cart/${encodeURIComponent(menuKey)}`, "GET");
+    const response = await this.request(`/view/v1/cart/${encodeURIComponent(menuKey)}`, "GET", await this.token());
     if (!response.ok) throw new Error(`The CookUnity cart could not be read (HTTP ${response.status}).`);
-    const cart = ((await response.json()) as { cart?: Partial<SiteCart> } | null)?.cart;
+    // The parser's own message quotes the reply, which must not reach a tool result.
+    const reply = (await response.json().catch(() => {
+      throw new Error(`CookUnity's cart reply was not JSON (HTTP ${response.status}).`);
+    })) as { cart?: Partial<SiteCart> } | null;
+    const cart = reply?.cart;
     const usable = cart
       && typeof cart.cart_id === "string" && cart.cart_id !== ""
       && typeof cart.ephemeral === "boolean"
@@ -64,9 +68,17 @@ export class CartService {
     const held = quantities(before.products);
     const products = deltas.map(({ inventory_id, delta }) => ({ inventory_id, quantity: Math.abs(delta), source: "USER_ACTION" }));
 
+    // Outside the try below: a failed token refresh sends nothing, so it is not an unclear write.
+    let authorization: string;
+    try {
+      authorization = await this.token();
+    } catch (error) {
+      return { status: "failed", reason: `Nothing was sent, because the sign-in failed: ${(error as Error).message}` };
+    }
+
     let unclear: string | null = null;
     try {
-      const response = await this.request(`/cart/v2/${encodeURIComponent(before.cart_id)}/products`, method, { products });
+      const response = await this.request(`/cart/v2/${encodeURIComponent(before.cart_id)}/products`, method, authorization, { products });
       // A timeout status or a server error can follow a write that was already applied.
       if (response.status >= 500 || response.status === 408) unclear = `HTTP ${response.status}`;
       else if (!response.ok) throw new Refused(`CookUnity refused the change (HTTP ${response.status}).`);
@@ -90,13 +102,13 @@ export class CartService {
       : { status: "failed", reason: "CookUnity accepted the change, but the cart does not show it." };
   }
 
-  private async request(path: string, method: string, body?: unknown): Promise<Response> {
+  private async request(path: string, method: string, authorization: string, body?: unknown): Promise<Response> {
     return this.send(`${SDUI_URL}${path}`, {
       method,
       redirect: "manual",
       signal: AbortSignal.timeout(30000),
       headers: {
-        Authorization: await this.token(),
+        Authorization: authorization,
         platform: "web",
         "accept-version": "1.25.0",
         "Content-Type": "application/json",
