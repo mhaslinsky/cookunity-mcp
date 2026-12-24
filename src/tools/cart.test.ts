@@ -71,7 +71,7 @@ test("add, remove and clear write the Sunday cart and re-read it under its new i
 });
 
 test("a write the cart does not show is an error, never a success, and is sent once", async () => {
-  for (const [fault, text] of [["refused", /refused/], ["ignored", /^Unknown result: CookUnity accepted .* Check the cart before trying again\.$/], ["lost", /^Unknown result/]] as const) {
+  for (const [fault, text] of [["refused", /refused/], ["ignored", /^Unknown result: CookUnity accepted .* Check the cart in the CookUnity app or site before trying again\.$/], ["lost", /^Unknown result/]] as const) {
     const { run, calls } = setup({ fault });
     const result = await run("add_to_cart");
     assert.equal(result.error, true, fault);
@@ -105,7 +105,9 @@ test("confirm refuses when the site's cart and the order differ, and orders the 
   assert.match((await different.run("confirm_order")).text, /are different/);
   assert.equal(different.orders.length, 0);
   const matching = setup({ lines: [mine("meal-a", 2)], oldCart: [mine("meal-a", 2)] });
-  assert.equal((await matching.run("confirm_order")).error, false);
+  const placed = await matching.run("confirm_order");
+  assert.equal(placed.error, false);
+  assert.match(placed.text, / 2 meals locked in/);
   assert.equal((matching.orders[0] as unknown[])[0], SUNDAY);
 });
 

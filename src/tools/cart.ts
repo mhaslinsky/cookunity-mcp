@@ -17,7 +17,7 @@ async function editableCart(api: CookUnityAPI, date: string) {
 }
 
 function report(change: CartChange, done: (cart: SiteCart) => { message: string; [key: string]: unknown }) {
-  if (change.status === "unknown") return refuse(`Unknown result: ${change.reason} Check the cart before trying again.`);
+  if (change.status === "unknown") return refuse(`Unknown result: ${change.reason} Check the cart in the CookUnity app or site before trying again.`);
   if (change.status === "failed") return refuse(`Error: ${change.reason}`);
   const output = { success: true, ...done(change.cart) };
   return { content: [{ type: "text" as const, text: output.message }], structuredContent: toStructured(output) };
@@ -44,7 +44,7 @@ Examples:
 
 Error Handling:
   - Refused when auto-picks are in place, or past the cutoff
-  - "Unknown result" means check the cart before adding again`,
+  - "Unknown result" means check the cart in the CookUnity app or site before adding again`,
       inputSchema: AddToCartSchema,
       annotations: {
         readOnlyHint: false,
@@ -89,7 +89,7 @@ Returns: Confirmation with updated quantity
 
 Error Handling:
   - Refused when the cart holds fewer portions than asked
-  - "Unknown result" means check the cart before removing again`,
+  - "Unknown result" means check the cart in the CookUnity app or site before removing again`,
       inputSchema: RemoveFromCartSchema,
       annotations: {
         readOnlyHint: false,
@@ -129,7 +129,7 @@ Returns: Confirmation message
 
 Error Handling:
   - Past cutoff: refused
-  - "Unknown result" means check the cart before trying again`,
+  - "Unknown result" means check the cart in the CookUnity app or site before trying again`,
       inputSchema: ClearCartSchema,
       annotations: {
         readOnlyHint: false,
@@ -189,6 +189,7 @@ Important: Without confirming, cart items are NOT locked in. CookUnity will auto
         // Get upcoming days to find cart contents and delivery window
         const days = await api.getUpcomingDays();
         const { day, menuKey, displayDate } = requireDelivery(days, params.date);
+        if (!day.canEdit) return refuse(`The delivery for ${displayDate} can no longer be edited.`);
         const site = await api.cart.read(menuKey);
         const products = (day.cart ?? []).map((item) => ({
           qty: item.qty,
@@ -223,13 +224,14 @@ Important: Without confirming, cart items are NOT locked in. CookUnity will auto
           return { content: [{ type: "text", text: `Order failed: ${msg}${oos}` }], isError: true };
         }
 
+        const portions = products.reduce((sum, product) => sum + product.qty, 0);
         const output = {
           success: true,
           order_id: result.id,
           delivery_date: result.deliveryDate,
           payment_status: result.paymentStatus,
-          meals_confirmed: products.length,
-          message: `Order confirmed for ${displayDate}! ${products.length} meals locked in. Order ID: ${result.id}`,
+          meals_confirmed: portions,
+          message: `Order confirmed for ${displayDate}! ${portions} meals locked in. Order ID: ${result.id}`,
         };
         return { content: [{ type: "text", text: output.message }], structuredContent: toStructured(output) };
       } catch (error) {
