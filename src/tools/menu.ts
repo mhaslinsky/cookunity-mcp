@@ -2,9 +2,11 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CookUnityAPI } from "../services/api.js";
 import { GetMenuSchema, SearchMealsSchema, GetMealDetailsSchema } from "../schemas/index.js";
 import type { GetMenuInput, SearchMealsInput, GetMealDetailsInput } from "../schemas/index.js";
-import type { DetailedMeal } from "../types.js";
+import type { DetailedMeal, FormattedMeal, MealDetails } from "../types.js";
 import { ResponseFormat } from "../constants.js";
-import { requireDelivery, formatMeal, formatMealMarkdown, handleError, toStructured } from "../services/helpers.js";
+import { requireDelivery, formatMeal, formatMealDetails, formatMealMarkdown, premiumNote, handleError, toStructured } from "../services/helpers.js";
+const amount = (value: number | string | undefined, unit: string) => (value === undefined ? "unknown" : `${value}${unit}`);
+
 export function registerMenuTools(server: McpServer, api: CookUnityAPI): void {
   server.registerTool(
     "cookunity_get_menu",
@@ -18,11 +20,13 @@ Args:
   - diet (string, optional): Filter by diet tag (e.g. 'vegan', 'gluten-free')
   - max_price (number, optional): Max price in dollars
   - min_rating (number, optional): Min rating 0-5
-  - limit (number): Results per page, default 20, max 50
+  - limit (number): Results per page, default 20, max 1000 (a whole menu with details is about 1 MB)
   - offset (number): Pagination offset, default 0
+  - include_details (boolean): add protein, sugar, ingredients and allergens to each meal, default false
   - response_format ('markdown'|'json'): Output format
 
 Returns (JSON): { total, count, offset, has_more, next_offset?, categories, meals[] }
+A meal's premium_fee, protein, sugar, ingredients and allergens are left out when CookUnity does not give them; a missing field means unknown, not none.
 Returns (Markdown): Formatted meal cards with chef, price, rating, nutrition
 
 Examples:
@@ -44,7 +48,8 @@ Error Handling:
     async (params: GetMenuInput) => {
       try {
         const { menuKey, displayDate: date } = requireDelivery(await api.getUpcomingDays(), params.date);
-        const menu = await api.getMenu(menuKey);
+        const detailed = params.include_details ? await api.getMenuDetailed(menuKey) : undefined;
+        const menu = detailed ?? (await api.getMenu(menuKey));
         let meals = menu.meals;
 
         // Apply filters
@@ -65,7 +70,10 @@ Error Handling:
 
         const total = meals.length;
         const paged = meals.slice(params.offset, params.offset + params.limit);
-        const formatted = paged.map(formatMeal);
+        const formatted: Array<FormattedMeal & Partial<MealDetails>> = paged.map((meal) => ({
+          ...formatMeal(meal),
+          ...(detailed ? formatMealDetails(meal as DetailedMeal) : {}),
+        }));
         const hasMore = total > params.offset + paged.length;
 
         const output = {
@@ -90,6 +98,11 @@ Error Handling:
           ];
           for (const m of formatted) {
             lines.push(formatMealMarkdown(m));
+            if (params.include_details) {
+              lines.push(`Protein: ${amount(m.nutrition.protein, " g")} | Sugar: ${amount(m.nutrition.sugar, " g")}`);
+              lines.push(`Ingredients: ${m.ingredients?.join(", ") ?? "unknown"}`);
+              lines.push(`Allergens: ${m.allergens?.join(", ") ?? "unknown"}`);
+            }
             lines.push("");
           }
           if (hasMore) lines.push(`*More meals available. Use offset: ${params.offset + paged.length} to see next page.*`);
@@ -187,7 +200,8 @@ Args:
 
 At least one of meal_id or inventory_id is required.
 
-Returns (JSON): Full meal object with allergens[], ingredients[], nutritionalFacts (incl. protein, sugar), searchBy tags, chef info
+Returns (JSON): Full meal object with allergens[], ingredients[], nutrition (incl. protein, sugar), searchBy tags, chef info.
+A list or value CookUnity does not give is left out; that means unknown, not none.
 Returns (Markdown): Formatted card with sections for Description, Nutrition, Ingredients, Allergens, Chef, Tags
 
 Examples:
@@ -208,7 +222,7 @@ Error Handling:
     async (params: GetMealDetailsInput) => {
       try {
         const { menuKey, displayDate: date } = requireDelivery(await api.getUpcomingDays(), params.date);
-        const meals = await api.getMenuDetailed(menuKey);
+        const { meals } = await api.getMenuDetailed(menuKey);
 
         const meal = meals.find((m) => {
           if (params.meal_id !== undefined && String(m.id) === String(params.meal_id)) return true;
@@ -233,7 +247,7 @@ Error Handling:
           inventory_id: meal.inventoryId,
           price: meal.finalPrice,
           original_price: meal.price,
-          premium_fee: meal.premiumFee,
+          ...(typeof meal.premiumFee === "number" ? { premium_fee: meal.premiumFee } : {}),
           rating: meal.userRating,
           in_stock: meal.stock > 0,
           stock: meal.stock,
@@ -245,9 +259,7 @@ Error Handling:
             id: meal.chef.id,
             name: `${meal.chef.firstName} ${meal.chef.lastName}`,
           },
-          nutrition: meal.nutritionalFacts,
-          allergens: (meal.allergens || []).map((a) => a.name),
-          ingredients: (meal.ingredients || []).map((i) => i.name),
+          ...formatMealDetails(meal),
           tags: {
             cuisines: meal.searchBy.cuisines,
             diet_tags: meal.searchBy.dietTags,
@@ -260,7 +272,7 @@ Error Handling:
         if (params.response_format === ResponseFormat.JSON) {
           text = JSON.stringify(output, null, 2);
         } else {
-          const n = meal.nutritionalFacts;
+          const n = output.nutrition;
           const lines = [
             `# ${meal.name}${meal.isNewMeal ? " 🆕" : ""}`,
             `*${meal.shortDescription}*`,
@@ -268,30 +280,26 @@ Error Handling:
             "## Details",
             `**Chef**: ${output.chef.name}`,
             `**Category**: ${output.category} | **Meat type**: ${meal.meatType}`,
-            `**Price**: $${meal.finalPrice.toFixed(2)}${meal.premiumFee > 0 ? ` (+$${meal.premiumFee.toFixed(2)} premium)` : ""}`,
+            `**Price**: $${meal.finalPrice.toFixed(2)}${premiumNote(output.premium_fee)}`,
             `**Rating**: ${meal.userRating}/5 | **Stock**: ${meal.stock > 0 ? meal.stock : "Out of stock"}`,
             `**SKU**: ${meal.sku} | **Inventory ID**: \`${meal.inventoryId}\``,
             "",
             "## Nutrition",
             `| Nutrient | Amount |`,
             `|----------|--------|`,
-            `| Calories | ${n.calories} |`,
-            `| Protein  | ${n.protein ?? "—"} g |`,
-            `| Fat      | ${n.fat} g |`,
-            `| Carbs    | ${n.carbs} g |`,
-            `| Fiber    | ${n.fiber} g |`,
-            `| Sugar    | ${n.sugar ?? "—"} g |`,
-            `| Sodium   | ${n.sodium} mg |`,
+            `| Calories | ${amount(n.calories, "")} |`,
+            `| Protein  | ${amount(n.protein, " g")} |`,
+            `| Fat      | ${amount(n.fat, " g")} |`,
+            `| Carbs    | ${amount(n.carbs, " g")} |`,
+            `| Fiber    | ${amount(n.fiber, " g")} |`,
+            `| Sugar    | ${amount(n.sugar, " g")} |`,
+            `| Sodium   | ${amount(n.sodium, " mg")} |`,
             "",
             "## Ingredients",
-            (meal.ingredients || []).length > 0
-              ? (meal.ingredients || []).map((i) => `- ${i.name}`).join("\n")
-              : "_No ingredient data available_",
+            output.ingredients?.map((name) => `- ${name}`).join("\n") ?? "unknown",
             "",
             "## Allergens",
-            (meal.allergens || []).length > 0
-              ? (meal.allergens || []).map((a) => `⚠️ ${a.name}`).join(", ")
-              : "_No allergens listed_",
+            output.allergens?.map((name) => `⚠️ ${name}`).join(", ") ?? "unknown",
             "",
             "## Tags",
           ];

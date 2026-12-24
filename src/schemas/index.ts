@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ResponseFormat, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "../constants.js";
+import { ResponseFormat, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, MAX_MENU_PAGE_SIZE } from "../constants.js";
 
 const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -19,8 +19,9 @@ export const GetMenuSchema = z.object({
   diet: z.string().optional().describe("Filter by diet tag (e.g. 'gluten-free', 'vegan', 'dairy-free')"),
   max_price: z.number().min(0).optional().describe("Maximum price filter in dollars"),
   min_rating: z.number().min(0).max(5).optional().describe("Minimum rating filter (0-5)"),
-  limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE).describe("Results per page (max 50)"),
+  limit: z.number().int().min(1).max(MAX_MENU_PAGE_SIZE).default(DEFAULT_PAGE_SIZE).describe("Results per page. A large value returns the whole menu from one download."),
   offset: z.number().int().min(0).default(0).describe("Number of results to skip for pagination"),
+  include_details: z.boolean().default(false).describe("Also return protein, sugar, ingredients and allergens for each meal. A field CookUnity does not give is left out."),
   response_format: ResponseFormatSchema,
 }).strict();
 
