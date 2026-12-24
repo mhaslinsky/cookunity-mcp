@@ -239,7 +239,7 @@ export interface FormattedMeal {
   stock: number;
   is_new: boolean;
   image: string;
-  nutrition: NutritionFacts;
+  nutrition: Partial<NutritionFacts>;
   tags: {
     cuisines: string[];
     diet_tags: string[];
@@ -250,7 +250,7 @@ export interface FormattedMeal {
 }
 
 export interface MealDetails {
-  nutrition: NutritionFacts;
+  nutrition: Partial<NutritionFacts>;
   ingredients?: string[];
   allergens?: string[];
 }

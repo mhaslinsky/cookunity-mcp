@@ -15,7 +15,7 @@ import type {
   NextDeliveryInput,
 } from "../schemas/index.js";
 import { ResponseFormat } from "../constants.js";
-import { requireDelivery, nextDelivery, formatDelivery, formatPrice, sourceMeals, deliveryTotal, handleError, toStructured } from "../services/helpers.js";
+import { requireDelivery, nextDelivery, formatDelivery, formatPrice, premiumNote, sourceMeals, deliveryTotal, handleError, toStructured } from "../services/helpers.js";
 
 export function registerDeliveryTools(server: McpServer, api: CookUnityAPI): void {
   server.registerTool(
@@ -151,14 +151,14 @@ Error Handling:
 
         const lines = [`# Cart — ${output.date}`, `Status: ${day.skip ? "Skipped" : day.canEdit ? "Editable" : "Locked"}`, ""];
         if (delivery.meal_source === "none") {
-          lines.push("Cart is empty, and there are no auto-picks.");
+          lines.push("The deliveries data shows no meals to ship: no order, cart or auto-picks.");
         } else {
           const labels = {
             order: `Confirmed order #${delivery.order?.id ?? ""}`,
             cart: "Cart (not confirmed)",
             auto_picks: "CookUnity auto-picks (not confirmed, ship at cutoff)",
           };
-          lines.push(`**${labels[delivery.meal_source]}**`, "");
+          lines.push(`**What ships, from the deliveries data: ${labels[delivery.meal_source]}**`, "");
           for (const item of items) {
             lines.push(`- **${item.name}** x${item.quantity}, ${formatPrice(item.price)} (${item.chef ?? "chef unknown"})`);
           }
@@ -167,7 +167,7 @@ Error Handling:
         if (siteItems) {
           lines.push("", "**Site cart** (what add and remove change)");
           if (siteItems.length === 0) lines.push("- no meals");
-          for (const line of siteItems) lines.push(`- \`${line.inventory_id}\` x${line.quantity} (${line.source})`);
+          for (const line of siteItems) lines.push(`- \`${line.inventory_id}\` x${line.quantity} (${line.source})${premiumNote(line.premium_fee)}`);
         }
         return { content: [{ type: "text", text: lines.join("\n") }], structuredContent: toStructured(output) };
       } catch (error) {

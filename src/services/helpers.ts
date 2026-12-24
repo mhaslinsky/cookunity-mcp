@@ -1,4 +1,4 @@
-import type { Meal, DetailedMeal, MealDetails, FormattedMeal, UpcomingDay, DeliveryInfo, DeliveryMealInfo, MealSource } from "../types.js";
+import type { NutritionFacts, Meal, DetailedMeal, MealDetails, FormattedMeal, UpcomingDay, DeliveryInfo, DeliveryMealInfo, MealSource } from "../types.js";
 import { CHARACTER_LIMIT } from "../constants.js";
 
 /** The one place that decides which of order, cart or auto-picks ships. */
@@ -129,7 +129,7 @@ export function formatMeal(meal: Meal): FormattedMeal {
     stock: meal.stock,
     is_new: meal.isNewMeal,
     image: meal.image,
-    nutrition: meal.nutritionalFacts,
+    nutrition: knownNutrition(meal.nutritionalFacts),
     tags: {
       cuisines: meal.searchBy.cuisines,
       diet_tags: meal.searchBy.dietTags,
@@ -149,13 +149,16 @@ function names(list: Array<{ name?: string | null }> | null | undefined): string
 /** CookUnity sends nutrition values as strings, whatever the types say. They pass through as sent. */
 const given = (value: unknown) => value !== null && value !== undefined && String(value).trim() !== "";
 
+/** A value CookUnity does not give has no key. */
+const knownNutrition = (facts: NutritionFacts): Partial<NutritionFacts> =>
+  Object.fromEntries(Object.entries(facts).filter(([, value]) => given(value)));
+
 /** What the detailed query adds to a meal. A value CookUnity does not give has no key, never 0 or []. */
 export function formatMealDetails(meal: DetailedMeal): MealDetails {
-  const { protein, sugar, ...base } = meal.nutritionalFacts;
   const ingredients = names(meal.ingredients);
   const allergens = names(meal.allergens);
   return {
-    nutrition: { ...base, ...(given(protein) ? { protein } : {}), ...(given(sugar) ? { sugar } : {}) },
+    nutrition: knownNutrition(meal.nutritionalFacts),
     ...(ingredients ? { ingredients } : {}),
     ...(allergens ? { allergens } : {}),
   };
@@ -227,14 +230,17 @@ export function formatDelivery(day: UpcomingDay): DeliveryInfo {
   };
 }
 
+/** The extra cost over a plan meal, said only when there is one. */
+export const premiumNote = (fee: number | undefined) => (typeof fee === "number" && fee > 0 ? ` (+$${fee.toFixed(2)} premium)` : "");
+
 export function formatMealMarkdown(m: FormattedMeal): string {
   const lines = [
     `### ${m.name}${m.is_new ? " 🆕" : ""}`,
     `**Chef**: ${m.chef} | **Category**: ${m.category}`,
-    `**Price**: $${m.price.toFixed(2)}${m.price !== m.original_price ? ` (was $${m.original_price.toFixed(2)})` : ""} | **Rating**: ${m.rating}/5`,
+    `**Price**: $${m.price.toFixed(2)}${m.price !== m.original_price ? ` (was $${m.original_price.toFixed(2)})` : ""}${premiumNote(m.premium_fee)} | **Rating**: ${m.rating}/5`,
     `**Stock**: ${m.in_stock ? m.stock : "Out of stock"} | **Inventory ID**: \`${m.inventory_id}\``,
     m.description,
-    `🥩 ${m.meat_type} | ${m.nutrition.calories} cal`,
+    `🥩 ${m.meat_type} | ${m.nutrition.calories ?? "unknown"} cal`,
   ];
   if (m.tags.diet_tags.length > 0) lines.push(`🏷️ ${m.tags.diet_tags.join(", ")}`);
   return lines.join("\n");

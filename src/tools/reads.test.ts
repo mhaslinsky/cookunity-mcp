@@ -18,7 +18,7 @@ const meal = (id: string, extra: Record<string, unknown>) => ({
   nutritionalFacts: { calories: "500", fat: "1", carbs: "2", sodium: "3", fiber: "4" }, ...extra,
 });
 
-function setup({ canEdit = true, cartStatus = 200, meals = [] as unknown[] } = {}) {
+function setup({ canEdit = true, cartStatus = 200, meals = [] as unknown[], oldCart = true } = {}) {
   const calls: string[] = [];
   const send = (async () => {
     calls.push("site cart");
@@ -28,7 +28,7 @@ function setup({ canEdit = true, cartStatus = 200, meals = [] as unknown[] } = {
   }) as typeof fetch;
   const day = {
     date: SUNDAY, displayDate: MONDAY, scheduled: true, canEdit, skip: false, order: null, cutoff: null, recommendation: null,
-    cart: [{ qty: 1, product: { name: "Made-up old", inventoryId: "meal-old", chef_firstname: "Sample", price_incl_tax: 9 } }],
+    cart: oldCart ? [{ qty: 1, product: { name: "Made-up old", inventoryId: "meal-old", chef_firstname: "Sample", price_incl_tax: 9 } }] : [],
   };
   const api = {
     cart: new CartService(async () => "token", send),
@@ -70,13 +70,35 @@ test("the menu without details keeps its fields and uses the plain query", async
   assert.deepEqual(calls, ["menu"]);
 });
 
+test("Markdown says unknown for a missing list and names the extra cost only above zero", async () => {
+  const fees = [["free", 0], ["extra", 4], ["unpriced", null]] as const;
+  const meals = fees.map(([id, premiumFee]) => meal(id, { premiumFee, nutritionalFacts: { calories: null, fat: "1", carbs: "2", sodium: "3", fiber: "4" } }));
+  const { run } = setup({ meals });
+  const menu = (await run("get_menu", menuParams({ include_details: true, response_format: "markdown" }))).content[0]!.text;
+  assert.match(menu, /Protein: unknown \| Sugar: unknown\nIngredients: unknown\nAllergens: unknown/);
+  assert.equal(menu.match(/premium\)/g)?.length, 1);
+  assert.match(menu, /\+\$4\.00 premium/);
+  const details = (id: string, response_format: string) => run("get_meal_details", { date: MONDAY, inventory_id: `inv-${id}`, response_format });
+  const text = (await details("free", "markdown")).content[0]!.text;
+  assert.match(text, /## Ingredients\nunknown\n\n## Allergens\nunknown/);
+  assert.match(text, /\| Protein  \| unknown \|/);
+  assert.doesNotMatch(text, /premium|No allergens|No ingredient|null/i);
+  const rows = await Promise.all(fees.map(async ([id]) => (await details(id, "json")).structuredContent));
+  assert.deepEqual(rows.map((row) => row.premium_fee), [0, 4, undefined]);
+  for (const key of ["ingredients", "allergens", "premium_fee"]) assert.equal(key in rows[2], false, key);
+  assert.equal("calories" in rows[0].nutrition, false);
+});
+
 test("get_cart shows the site's cart apart from the deliveries data", async () => {
   const { run } = setup();
   const { structuredContent, content } = await run("get_cart", { date: MONDAY, response_format: "markdown" });
   assert.deepEqual(structuredContent.items.map((item: any) => item.inventory_id), ["meal-old"]);
   assert.equal(structuredContent.total_items, 1);
   assert.deepEqual(structuredContent.site_cart, { ephemeral: false, items: [{ inventory_id: "meal-site", quantity: 2, source: "USER_ACTION", premium_fee: 3 }], total_items: 2 });
-  assert.match(content[0]!.text, /Site cart[\s\S]*meal-site/);
+  assert.match(content[0]!.text, /from the deliveries data[\s\S]*Made-up old[\s\S]*Site cart[\s\S]*meal-site.*\+\$3\.00 premium/);
+  const bare = (await setup({ oldCart: false }).run("get_cart", { date: MONDAY, response_format: "markdown" })).content[0]!.text;
+  assert.match(bare, /deliveries data shows no meals[\s\S]*meal-site/);
+  assert.doesNotMatch(bare, /empty/i);
 });
 
 test("a site cart that cannot be read is an error, and a locked delivery does not ask for one", async () => {
