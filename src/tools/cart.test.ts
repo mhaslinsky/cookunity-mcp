@@ -71,7 +71,7 @@ test("add, remove and clear write the Sunday cart and re-read it under its new i
 });
 
 test("a write the cart does not show is an error, never a success, and is sent once", async () => {
-  for (const [fault, text] of [["refused", /refused/], ["ignored", /does not show it/], ["lost", /^Unknown result/]] as const) {
+  for (const [fault, text] of [["refused", /refused/], ["ignored", /^Unknown result: CookUnity accepted .* Check the cart before trying again\.$/], ["lost", /^Unknown result/]] as const) {
     const { run, calls } = setup({ fault });
     const result = await run("add_to_cart");
     assert.equal(result.error, true, fault);

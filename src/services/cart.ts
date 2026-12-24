@@ -97,9 +97,9 @@ export class CartService {
     const now = quantities(after.products);
     const shown = deltas.every(({ inventory_id, delta }) => (now.get(inventory_id) ?? 0) === (held.get(inventory_id) ?? 0) + delta);
     if (shown) return { status: "done", cart: after };
-    return unclear
-      ? { status: "unknown", reason: `No clear answer to the change (${unclear}), and the cart does not show it yet. It may still arrive.` }
-      : { status: "failed", reason: "CookUnity accepted the change, but the cart does not show it." };
+    // Accepted or unanswered, the write may still arrive, and calling it failed invites a second one.
+    const answer = unclear ? `No clear answer to the change (${unclear})` : "CookUnity accepted the change";
+    return { status: "unknown", reason: `${answer}, but the cart does not show it yet. It may still arrive.` };
   }
 
   private async request(path: string, method: string, authorization: string, body?: unknown): Promise<Response> {
