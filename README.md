@@ -136,7 +136,8 @@ node dist/index.js
 This server reverse-engineers CookUnity's internal GraphQL APIs:
 
 - **Menu Service** (`https://menu-service.cookunity.com/graphql`) — meal browsing and search
-- **Subscription Service** (`https://subscription-back.cookunity.com/graphql`) — cart, orders, deliveries, user info
+- **Subscription Service** (`https://subscription-back.cookunity.com/graphql`): orders, deliveries, user info
+- **Cart Service** (`https://subscription.cookunity.com/sdui-service`): the cart the site shows. Add, remove and clear write there and read it back. These writes have not been run against the live service yet.
 
 Authentication uses Auth0 with the `cookunity` realm. Tokens are cached and refreshed automatically.
 

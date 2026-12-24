@@ -212,11 +212,6 @@ export interface UpcomingDay {
   recommendation: Recommendation | null;
 }
 
-export interface CartItem {
-  qty: number;
-  inventoryId: string;
-}
-
 export interface SkipResult {
   __typename: string;
   id?: string;
