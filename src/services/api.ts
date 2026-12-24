@@ -1,5 +1,6 @@
 import axios, { AxiosError } from "axios";
 import { CookUnityAuth, type Credentials } from "./auth.js";
+import { CartService } from "./cart.js";
 import { MENU_SERVICE_URL, SUBSCRIPTION_URL } from "../constants.js";
 import type {
   Menu,
@@ -7,7 +8,6 @@ import type {
   DetailedMeal,
   UserInfo,
   Order,
-  CartItem,
   UpcomingDay,
   SkipResult,
   MealInput,
@@ -17,6 +17,7 @@ import type {
 
 export class CookUnityAPI {
   private auth: CookUnityAuth;
+  readonly cart = new CartService(() => this.auth.getAccessToken());
 
   constructor(credentials: Credentials) {
     this.auth = new CookUnityAuth(credentials);
@@ -128,53 +129,6 @@ export class CookUnityAPI {
     `;
     const data = await this.querySubscription(query, {}, "upcomingDays");
     return data.upcomingDays as UpcomingDay[];
-  }
-
-  async addMeal(
-    date: string,
-    inventoryId: string,
-    quantity: number = 1,
-    batchId?: number
-  ): Promise<{ added: CartItem; cart: CartItem[] }> {
-    const mutation = `
-      mutation addMeal($date: String!, $batch_id: Int, $quantity: Int!, $inventory_id: String) {
-        addMeal(date: $date, batch_id: $batch_id, quantity: $quantity, inventory_id: $inventory_id) {
-          qty: quantity
-          inventoryId
-        }
-      }
-    `;
-    const data = await this.querySubscription(mutation, {
-      date,
-      batch_id: batchId,
-      quantity,
-      inventory_id: inventoryId,
-    });
-    // API returns the full cart as an array, not just the added item
-    const cart = data.addMeal as CartItem[];
-    const added = cart.find((item) => item.inventoryId === inventoryId) ?? { qty: quantity, inventoryId };
-    return { added, cart };
-  }
-
-  async removeMeal(date: string, inventoryId: string, quantity: number = 1): Promise<CartItem> {
-    const mutation = `
-      mutation removeProductFromCart($date: String!, $quantity: Int!, $inventory_id: String) {
-        deleteMeal(date: $date, quantity: $quantity, inventory_id: $inventory_id) {
-          qty: quantity
-          inventoryId
-        }
-      }
-    `;
-    const data = await this.querySubscription(mutation, { date, quantity, inventory_id: inventoryId });
-    return data.deleteMeal as CartItem;
-  }
-
-  async clearCart(date: string): Promise<boolean> {
-    await this.querySubscription(
-      `mutation deleteCart($date: String!) { deleteCart(date: $date) }`,
-      { date }
-    );
-    return true;
   }
 
   async skipDelivery(date: string): Promise<SkipResult> {

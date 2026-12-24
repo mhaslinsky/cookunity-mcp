@@ -6,7 +6,7 @@ const datePattern = /^\d{4}-\d{2}-\d{2}$/;
 export const DateSchema = z
   .string()
   .regex(datePattern, "Date must be YYYY-MM-DD format")
-  .describe("Delivery date in YYYY-MM-DD format: the date cookunity_list_deliveries shows, or its Sunday menu key (the cart tools take only the Sunday key). Defaults to the next scheduled delivery where it is optional.");
+  .describe("Delivery date in YYYY-MM-DD format: the date cookunity_list_deliveries shows, or its Sunday menu key (either works). Defaults to the next scheduled delivery where it is optional.");
 
 export const ResponseFormatSchema = z
   .nativeEnum(ResponseFormat)
@@ -55,7 +55,8 @@ export const AddToCartSchema = z.object({
   date: DateSchema,
   inventory_id: z.string().min(1).describe("Inventory ID of the meal (from menu/search results)"),
   quantity: z.number().int().min(1).max(10).default(1).describe("Number of portions to add"),
-  batch_id: z.number().int().optional().describe("Batch ID of the meal (optional, from menu results)"),
+  batch_id: z.number().int().optional().describe("Unused: the site's cart takes no batch ID"),
+  replace_auto_picks: z.boolean().default(false).describe("Add even though CookUnity auto-picks are still in place. What this does to them is not known."),
 }).strict();
 
 export const RemoveFromCartSchema = z.object({
