@@ -33,14 +33,14 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "clean": "rm -rf dist",
-    "test": "tsx --test src/services/auth.test.ts src/services/helpers.test.ts src/tools/cart.test.ts src/tools/reads.test.ts"
+    "test": "tsx --test src/services/auth.test.ts src/services/proxy.test.ts src/services/helpers.test.ts src/tools/cart.test.ts src/tools/reads.test.ts"
   },
   "engines": {
     "node": ">=18"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.6.1",
-    "axios": "^1.7.9",
+    "axios": "^1.22.0",
     "axios-cookiejar-support": "^6.0.5",
     "express": "^4.21.0",
     "tough-cookie": "^6.0.0",
